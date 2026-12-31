@@ -27,7 +27,10 @@ MIN_DESC = 400          # shorter than this is treated as incomplete
 
 BOARDS = {}
 # Employers' own BambooHR career pages: subdomain -> company name
-BAMBOO = {"thebrandhousemu": "The Brand House Ltd"}
+BAMBOO = {"thebrandhousemu": "The Brand House Ltd",
+          "hangar": "Hangar Worldwide"}
+# For employers that put the town where the district should be
+DISTRICTS = {"Phoenix": "Plaines Wilhems"}
 # myjob.mu's terms bar commercial scraping: enable only with their permission.
 if os.environ.get("ENABLE_MYJOB") == "1":
     BOARDS["myjob"] = ("https://myjob.mu/jobs", r"myjob\.mu/job/\d+/[\w-]+$",
@@ -368,14 +371,25 @@ def bamboo(sub, company, seen, live, posted):
             if not detail:
                 continue
             o = json.loads(detail)["result"]["jobOpening"]
-            district = ((o.get("location") or {}).get("state") or "").strip()
+            loc = o.get("location") or {}
+            city = (loc.get("city") or "").strip()
+            state = (loc.get("state") or "").strip()
+            country = (loc.get("addressCountry") or "").strip()
+            local = "Mauritius" in (country, city) and country in ("", "Mauritius")
+            # Hangar files the country under "city" and the town under "state"
+            town = state if city == "Mauritius" else city
+            district = DISTRICTS.get(town) or state
             if fix:
                 r = requests.post(f"{WP}/posts/{posted[url]}", auth=AUTH, timeout=60,
                                   json={"categories": category_ids(district)})
                 r.raise_for_status()
                 print("  recategorised:", posted[url], district)
                 continue
-            town = ((o.get("location") or {}).get("city") or "").strip()
+            if not local or o["jobOpeningName"].lower().startswith("general application"):
+                if not DRY:        # remember it, so it is not fetched again
+                    seen[key] = ""
+                    save(SEEN, seen)
+                continue
             towns = [town] if town and town.lower() != "mauritius" else []
             kind = str(o.get("employmentStatusLabel") or "").lower()
             job = {"title": o["jobOpeningName"].strip(), "company": company,
